@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>社交点亮中国地图 - AI 审核打卡交互版</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --primary-color: #ff4d4f;
+            --bg-color: #001529;
+            --card-bg: rgba(255, 255, 255, 0.1);
+            --text-color: #ffffff;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: var(--bg-color);
+            overflow: hidden;
+            color: var(--text-color);
+        }
+
+        #main {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            z-index: 1;
+        }
+
+        /* 顶部信息 */
+        .header {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .header h1 {
+            margin: 0;
+            color: #fff;
+            font-size: 28px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px rgba(255, 77, 79, 0.8);
+        }
+
+        .city-info {
+            font-size: 14px;
+            color: #aaa;
+            margin-top: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 4px 15px;
+            border-radius: 20px;
+            display: inline-block;
+            backdrop-filter: blur(5px);
+        }
+
+        /* 弹幕样式 */
+        #barrage-container {
+            position: absolute;
+            top: 80px;
+            width: 100%;
+            height: 250px;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        .barrage {
+            position: absolute;
+            white-space: nowrap;
+            color: #fff;
+            font-size: 18px;
+            font-weight: bold;
+            padding: 8px 20px;
+            border-radius: 25px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+            animation: scroll var(--speed) linear infinite;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        @keyframes scroll {
+            from {
+                transform: translateX(100vw);
+            }
+
+            to {
+                transform: translateX(-100%);
+            }
+        }
+
+        /* 打卡面板 */
+        .checkin-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            width: 340px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 25px;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            z-index: 20;
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .checkin-panel h3 {
+            margin: 0 0 15px 0;
+            font-size: 20px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+        }
+
+        textarea {
+            width: 100%;
+            height: 80px;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            padding: 12px;
+            box-sizing: border-box;
+            resize: none;
+            margin-bottom: 20px;
+            color: #fff;
+            font-size: 14px;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 8px rgba(255, 77, 79, 0.4);
+        }
+
+        .upload-area {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            align-items: center;
+        }
+
+        .upload-btn {
+            width: 70px;
+            height: 70px;
+            border: 2px dashed rgba(255, 255, 255, 0.3);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            overflow: hidden;
+            transition: 0.3s;
+            position: relative;
+        }
+
+        .upload-btn:hover {
+            border-color: var(--primary-color);
+            background: rgba(255, 77, 79, 0.1);
+        }
+
+        .upload-btn img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .upload-btn::after {
+            content: '+';
+            font-size: 30px;
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .upload-btn.has-img::after {
+            display: none;
+        }
+
+        .submit-btn {
+            width: 100%;
+            background: linear-gradient(135deg, #ff4d4f, #cf1322);
+            color: white;
+            border: none;
+            padding: 14px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            transition: 0.3s;
+            box-shadow: 0 4px 15px rgba(255, 77, 79, 0.3);
+        }
+
+        .submit-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 77, 79, 0.5);
+        }
+
+        .submit-btn:disabled {
+            background: #555;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* 城市图片展示层 */
+        #city-photos-overlay {
+            position: fixed;
+            top: 50%;
+            right: 50px;
+            transform: translateY(-50%);
+            width: 200px;
+            height: 400px;
+            z-index: 100;
+            pointer-events: none;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .active-city-title {
+            position: absolute;
+            right: 50px;
+            top: calc(50% - 240px);
+            font-size: 24px;
+            color: var(--primary-color);
+            font-weight: bold;
+            text-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+            z-index: 101;
+        }
+
+        .city-photo-item {
+            width: 180px;
+            height: 120px;
+            border-radius: 10px;
+            object-fit: cover;
+            border: 2px solid #fff;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            animation: slideInDown 0.5s ease-out both;
+            pointer-events: auto;
+        }
+
+        @keyframes slideInDown {
+            from {
+                transform: translateY(-50px);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        #toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 25px;
+            border-radius: 8px;
+            color: white;
+            transform: translateX(200%);
+            transition: 0.5s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+            z-index: 1000;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+        }
+
+        /* ... existing styles ... */
+
+        /* 响应式适配: 针对高度较小或缩放后的屏幕 */
+        @media (max-height: 800px) {
+            .header h1 {
+                font-size: 22px;
+            }
+
+            .header {
+                top: 10px;
+            }
+
+            #barrage-container {
+                top: 60px;
+                height: 180px;
+            }
+
+            /* 缩小弹幕区域 */
+            .barrage {
+                font-size: 14px;
+                padding: 5px 12px;
+            }
+
+            .checkin-panel {
+                padding: 15px;
+                width: 280px;
+                bottom: 15px;
+                left: 15px;
+            }
+
+            .checkin-panel h3 {
+                font-size: 18px;
+                margin-bottom: 10px;
+            }
+
+            textarea {
+                height: 60px;
+                margin-bottom: 10px;
+            }
+
+            .submit-btn {
+                padding: 10px;
+                font-size: 14px;
+            }
+        }
+
+        @media (max-width: 600px) {
+
+            /* 移动端适配 */
+            .checkin-panel {
+                width: calc(100% - 40px);
+                left: 20px;
+                bottom: 20px;
+            }
+
+            .city-photo-item {
+                width: 120px;
+                height: 80px;
+            }
+        }
+    </style>
+    <script>
+        // 监听窗口大小变化
+        window.addEventListener('resize', () => {
+            // 1. 调整 ECharts
+            if (typeof myChart !== 'undefined' && myChart) myChart.resize();
+
+            // 2. 动态调整弹幕轨道
+            // (可选: 如果需要更复杂的重绘逻辑可放在这里)
+        });
+    </script>
+</head>
+
+<body>
+
+    <div class="header">
+        <h1>全国打卡点亮地图</h1>
+        <div class="city-info" id="current-location">正在获取定位...</div>
+    </div>
+
+    <div id="barrage-container"></div>
+    <div id="main"></div>
+
+    <div class="active-city-title" id="active-city-name"></div>
+    <div id="city-photos-overlay"></div>
+
+    <div class="checkin-panel">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <h3 style="margin: 0;">✨ 记录这一刻</h3>
+            <div id="ai-status" style="font-size: 11px; color: #888;">
+                <span
+                    style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #666; margin-right: 4px;"></span>
+                AI 状态检测中...
+            </div>
+        </div>
+        <textarea id="checkin-text" placeholder="分享温暖、积极的内容吧..."></textarea>
+        <!-- 图片上传区域暂时移除 -->
+        <!-- <div class="upload-area">
+            <label class="upload-btn" id="upload-label">
+                <input type="file" id="photo-input" hidden accept="image/*">
+            </label>
+            <span style="font-size: 12px; color: #888;">上传照片点亮更精彩</span>
+        </div> -->
+        <button id="btn-submit" class="submit-btn" onclick="handleCheckIn()">立即点亮</button>
+    </div>
+
+    <div id="toast"></div>
+
+    <script>
+        const chartDom = document.getElementById('main');
+        const myChart = echarts.init(chartDom);
+        const geoJsonUrl = './china.json';
+
+        // 配置信息 (硅基流动)
+        const AI_CONFIG = {
+            apiKey: 'sk-vgmwgbxwodcduelwsiqomtivmenbwnfvmgkmuyuilsbjhins',
+            baseUrl: 'https://api.siliconflow.cn/v1/chat/completions',
+            model: 'tencent/Hunyuan-MT-7B' // 切换至极速非推理模型
+        };
+
+        // Supabase 配置 (文字与统计)
+        const SUPABASE_URL = 'https://ldnjybwiykkdxchasqvf.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_V1xj_R4uyhO30x3r7B3-9Q_5gHMeDw3';
+        const { createClient } = supabase;
+        const _supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let currentCity = '未知城市';
+        let currentUserIP = '0.0.0.0'; // 存储当前用户 IP
+        let checkInData = [];
+        let priorityQueue = []; // 优先级队列，存放需要立即插队显示的弹幕
+        let geoData = null; // 存储地图数据用于名称匹配
+
+        // 1. 获取地理位置 (更换为支持 HTTPS 的 ipapi.co)
+        // 1. 获取地理位置 (混合 API: 多源 IP 竞速 + BigDataCloud 位置)
+        async function getRobustIP() {
+            const sources = [
+                // 推荐: 淘宝 IP (国内极速, JSONP 格式需处理)
+                { url: 'https://www.taobao.com/help/getip.php', type: 'text', regex: /ip:"([^"]+)"/ },
+                // 推荐: ip.sb (国内可用)
+                { url: 'https://api.ip.sb/jsonip', type: 'json', field: 'ip' },
+                // 备用: ipify (国外)
+                { url: 'https://api.ipify.org?format=json', type: 'json', field: 'ip' },
+                // 备用: ifconfig
+                { url: 'https://ifconfig.me/all.json', type: 'json', field: 'ip_addr' }
+            ];
+
+            // 辅助函数：带超时的 fetch
+            const fetchWithTimeout = (url, timeout = 3000) => {
+                return Promise.race([
+                    fetch(url),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), timeout))
+                ]);
+            };
+
+            // 尝试单个源
+            const trySource = async (source) => {
+                try {
+                    const resp = await fetchWithTimeout(source.url);
+                    if (!resp.ok) throw new Error(resp.statusText);
+
+                    if (source.type === 'json') {
+                        const data = await resp.json();
+                        return data[source.field];
+                    } else if (source.type === 'text') {
+                        const text = await resp.text();
+                        const match = text.match(source.regex);
+                        if (match && match[1]) return match[1];
+                    }
+                } catch (e) {
+                    // console.warn(`源 ${source.url} 失败:`, e);
+                    throw e;
+                }
+                throw new Error('Parse failed');
+            };
+
+            // 使用 Promise.any 竞速 (如果浏览器不支持 Promise.any，降级为串行)
+            if (Promise.any) {
+                return Promise.any(sources.map(s => trySource(s)));
+            } else {
+                for (const s of sources) {
+                    try {
+                        return await trySource(s);
+                    } catch (e) { continue; }
+                }
+            }
+            throw new Error('All IP sources failed');
+        }
+
+        async function getUserCity() {
+            try {
+                // 并行请求: IP (竞速) + 位置 (BigDataCloud)
+                const [ip, geoResponse] = await Promise.allSettled([
+                    getRobustIP(),
+                    fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=zh')
+                ]);
+
+                // 处理 IP
+                if (ip.status === 'fulfilled' && ip.value) {
+                    currentUserIP = ip.value;
+                } else {
+                    console.warn('所有 IP源均无法连接，降级为随机 Session ID');
+                    // 降级策略: 生成随机 ID 允许用户体验功能，但限制会变成 "单设备" 限制而非 "单IP"
+                    let sessionIp = localStorage.getItem('temp_session_ip');
+                    if (!sessionIp) {
+                        sessionIp = 'TEMP-' + Math.random().toString(36).substr(2, 9);
+                        localStorage.setItem('temp_session_ip', sessionIp);
+                    }
+                    currentUserIP = sessionIp;
+                }
+
+                // 处理位置
+                let geoData = null;
+                if (geoResponse.status === 'fulfilled' && geoResponse.value.ok) {
+                    geoData = await geoResponse.value.json();
+                }
+
+                if (geoData) {
+                    // 优先取 city，如果没有取 locality
+                    let detectedName = geoData.city || geoData.locality || geoData.principalSubdivision || geoData.countryName || '';
+
+                    // --- 特殊逻辑: 港澳分开 ---
+                    // --- 特殊逻辑: 港澳分开 (精准匹配，防止武汉等城市误判) ---
+                    // 仅检查相关字段
+                    const cityStr = (geoData.city || '').toLowerCase();
+                    const regionStr = (geoData.principalSubdivision || '').toLowerCase();
+                    const countryStr = (geoData.countryName || '').toLowerCase();
+
+                    if (cityStr.includes('香港') || regionStr.includes('香港') || cityStr.includes('hong kong') || regionStr.includes('hong kong')) {
+                        detectedName = '香港';
+                    } else if (cityStr.includes('澳门') || regionStr.includes('澳门') || cityStr.includes('macau') || regionStr.includes('macau')) {
+                        detectedName = '澳门';
+                    } else if (cityStr.includes('台湾') || regionStr.includes('台湾') || countryStr.includes('taiwan') || JSON.stringify(geoData).toLowerCase().includes('taiwan')) {
+                        detectedName = '台湾';
+                    }
+                    // --- 新加坡修正 ---
+                    else if (geoData.countryName === '新加坡' && !geoData.city) {
+                        detectedName = '新加坡';
+                    }
+
+                    currentCity = detectedName;
+                } else {
+                    currentCity = '未知位置';
+                }
+
+                console.log(`[定位完成] IP: ${currentUserIP}, 城市: ${currentCity}`);
+                const displayIp = currentUserIP.startsWith('TEMP-') ? '网络受限' : currentUserIP;
+                document.getElementById('current-location').innerText = `您的位置：${currentCity} (${displayIp})`;
+
+            } catch (e) {
+                console.warn('定位流程严重错误:', e);
+                currentCity = '定位失败';
+                document.getElementById('current-location').innerText = `您的位置：${currentCity}`;
+            }
+            // IP 确定后，立即进行 AI 定位/连接自检 (不再阻塞等待 fetchMapData)
+            testAIConnection();
+        }
+
+        // 1.1 从云端获取数据
+        async function fetchMapData() {
+            try {
+                // 获取各地区统计 (Supabase)
+                const { data: stats, error: statsErr } = await _supabase
+                    .from('regions_stats')
+                    .select('region_name, check_in_count');
+
+                if (statsErr) throw statsErr;
+
+                // 获取全量打卡日志 (Supabase) - 去掉 limit 限制
+                const { data: logs, error: logsErr } = await _supabase
+                    .from('check_in_logs')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (logsErr) throw logsErr;
+
+                checkInData = logs || [];
+                updateMap(stats || []);
+
+                // 初始加载时，将所有作者打卡推入优先级队列进行优先展示
+                const authorLogs = checkInData.filter(l => l.is_persistent === 1);
+                priorityQueue.push(...authorLogs);
+
+                // 开启无限轮播模式
+                startBarrageLoop();
+            } catch (e) {
+                console.error('加载数据失败:', e);
+            }
+        }
+
+        // 2. AI 情感审核 (针对 R1 等模型优化正则解析)
+        async function checkSentimentAI(text, isTest = false) {
+            if (!isTest) console.log(`[AI 诊断] 正在审核内容: "${text}"`);
+            try {
+                const response = await fetch(AI_CONFIG.baseUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${AI_CONFIG.apiKey}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        model: AI_CONFIG.model,
+                        messages: [
+                            {
+                                role: 'system',
+                                content: '你是一个严格的内容审核助手。请通过你的思考判断用户输入的文字是否文明积极。' +
+                                    '即使你输出了思考过程，也必须在回复的最末尾使用 [PASS] 表示通过，或 [REJECT] 表示拦截。' +
+                                    '拦截标准：包含任何负面谩骂、不文明、攻击性以及阴阳怪气的内容。' + '仅输出[PASS] 表示通过，或 [REJECT] 表示拦截。'
+                            },
+                            { role: 'user', content: text }
+                        ],
+                        temperature: 0, // 置 0 提高响应确定性
+                        max_tokens: 20 // 压缩输出，极大提速
+                    })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    const errMsg = errData.error?.message || response.statusText;
+                    throw new Error(`API 响应错误 (${response.status}): ${errMsg}`);
+                }
+
+                const result = await response.json();
+                const reply = result.choices[0].message.content.trim();
+
+                if (!isTest) console.log(`[AI 诊断] 原始回复全量内容:\n${reply}`);
+
+                // 正则精准搜寻 [PASS] 或 [REJECT] (支持大小写)
+                if (/\[REJECT\]/i.test(reply)) return false;
+                if (/\[PASS\]/i.test(reply)) return true;
+
+                // 兜底补丁
+                const upperReply = reply.toUpperCase();
+                if (upperReply.includes('REJECT')) return false;
+                if (upperReply.includes('PASS')) return true;
+
+                console.warn(`[AI 诊断] 无法从回复中解析判定词: "${reply}"`);
+                return false;
+            } catch (e) {
+                console.error('[AI 诊断] 审核接口调用失败:', e);
+                if (!isTest) {
+                    let hint = 'AI 审核连接失败';
+                    if (e.message.includes('401')) {
+                        hint = 'AI 认证失败 (401): 请检查您的 API Key 是否正确。';
+                    }
+                    showToast(hint, 'error');
+                }
+                throw e;
+            }
+        }
+
+        // AI 预连接诊断函数 (在 IP 确定后自动执行)
+        async function testAIConnection() {
+            const statusEl = document.getElementById('ai-status');
+            try {
+                // 模拟一个极其简单的打卡词进行自检
+                await checkSentimentAI('Hello', true);
+                statusEl.innerHTML = '<span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #52c41a; margin-right: 4px;"></span>AI 审核已就绪';
+                console.log('%c[AI 自检] 连接成功！模型逻辑已对齐。', 'color: #52c41a; font-weight: bold;');
+            } catch (e) {
+                statusEl.innerHTML = '<span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ff4d4f; margin-right: 4px;"></span>AI 连接异常';
+                console.error('[AI 自检] 预连接失败:', e.message);
+            }
+        }
+
+        // 3. 弹幕系统
+        let barrageTimer = null;
+        const TRACK_COUNT = 8; // 将屏幕垂直分为 8 个轨道
+        const BARRAGE_TRACKS = Array(TRACK_COUNT).fill(0); // 记录轨道的占用状态
+
+        function createBarrage(city, text, isPersistent = 0) {
+            const container = document.getElementById('barrage-container');
+            const el = document.createElement('div');
+            el.className = 'barrage';
+
+            // 1. 防重叠轨道算法：寻找当前最空闲的轨道
+            let trackIndex = 0;
+            let minTime = BARRAGE_TRACKS[0];
+            for (let i = 1; i < TRACK_COUNT; i++) {
+                if (BARRAGE_TRACKS[i] < minTime) {
+                    minTime = BARRAGE_TRACKS[i];
+                    trackIndex = i;
+                }
+            }
+            const topPos = 20 + trackIndex * 40; // 每行间隔 40px
+            BARRAGE_TRACKS[trackIndex] = Date.now() + 5000; // 锁定该轨道 5 秒
+
+            el.style.top = topPos + 'px';
+            const speed = (18 + Math.random() * 12); // 定义一个足够慢的速度
+            el.style.setProperty('--speed', speed + 's');
+
+            const prefix = isPersistent === 1 ? '来自作者-跳跳的打卡：' : `来自 [${city}]：`;
+
+            if (isPersistent === 1) {
+                el.style.border = '2px solid rgba(255, 222, 125, 0.8)';
+                el.style.boxShadow = '0 0 15px rgba(255, 222, 125, 0.4)';
+                el.style.background = 'rgba(255, 77, 79, 0.3)';
+                el.style.zIndex = '10';
+            }
+
+            el.innerHTML = `<span style="color: #ffde7d">${prefix}</span> ${text}`;
+            container.appendChild(el);
+
+            // 2. 只有当动画真正走完时才移除，解决“走着走着意外消失”的问题
+            el.addEventListener('animationend', () => {
+                el.remove();
+            });
+
+            // 异常兜底逻辑：防止因为浏览器切后台导致动画暂停而不清理 DOM
+            setTimeout(() => { if (el.parentNode) el.remove(); }, 60000);
+        }
+
+        // 启动高频无限轮播
+        function startBarrageLoop() {
+            if (barrageTimer) clearInterval(barrageTimer);
+            if (checkInData.length === 0 && priorityQueue.length === 0) return;
+
+            // 每 500ms 尝试发射一条弹幕 (即每秒 2 条)
+            barrageTimer = setInterval(() => {
+                let log = null;
+
+                // 优先从优先级队列中取数据 (新打卡、作者记录)
+                if (priorityQueue.length > 0) {
+                    log = priorityQueue.shift();
+                } else if (checkInData.length > 0) {
+                    // 否则随机从全量历史数据中取
+                    const randomIndex = Math.floor(Math.random() * checkInData.length);
+                    log = checkInData[randomIndex];
+                }
+
+                if (log) {
+                    createBarrage(log.region_name, log.content, log.is_persistent);
+                }
+            }, 500);
+        }
+
+        // 4. 展示城市打卡信息 (原图片展示已移除)
+        async function showCityPhotos(cityName) {
+            const overlay = document.getElementById('city-photos-overlay');
+            const title = document.getElementById('active-city-name');
+            overlay.innerHTML = '';
+            title.innerText = cityName;
+
+            overlay.innerHTML = '<div style="color: #888; font-size: 12px; margin-top: 50%;">图片展示功能维护中...</div>';
+        }
+
+        // 5. 地图更新逻辑
+        function updateMap(stats = []) {
+            if (!geoData) return; // 确保地图已加载
+
+            const seriesData = [];
+
+            stats.forEach(item => {
+                const count = item.check_in_count;
+                // 非线性缩放
+                const intensity = 30 + 70 * (1 - Math.exp(-count / 15));
+                const itemData = {
+                    value: Math.round(intensity),
+                    actualCount: count,
+                    // 添加自定义字段用于 tooltip
+                    customName: item.region_name
+                };
+
+                // --- 特殊处理: 港澳/香港/澳门 (基于 ADCODE 81开头=HK, 82开头=Macau) ---
+                const rName = item.region_name;
+                const isHK = rName.includes('香港') || rName.toLowerCase().includes('hong kong');
+                const isMacau = rName.includes('澳门') || rName.toLowerCase().includes('macau');
+                const isBoth = rName === '港澳';
+
+                if (isHK || isMacau || isBoth) {
+                    // 遍历地图所有区块，找到所有香港(81)和澳门(82)的区块
+                    geoData.features.forEach(feature => {
+                        const adcode = String(feature.properties.adcode || '');
+                        const name = feature.properties.name;
+
+                        // 判定是否匹配香港
+                        const matchHK = (isHK || isBoth) && (adcode.startsWith('81') || name.includes('香港'));
+                        // 判定是否匹配澳门
+                        const matchMacau = (isMacau || isBoth) && (adcode.startsWith('82') || name.includes('澳门'));
+
+                        if (matchHK || matchMacau) {
+                            seriesData.push({
+                                name: name, // 必须匹配地图 feature.properties.name
+                                ...itemData,
+                                customName: matchHK ? '香港特别行政区' : '澳门特别行政区'
+                            });
+                        }
+                    });
+                    return;
+                }
+                // 3. 处理台湾 (新增)
+                const isTaiwan = rName.includes('台湾') || rName.toLowerCase().includes('taiwan') || rName === 'Taiwan';
+                if (isTaiwan) {
+                    geoData.features.forEach(feature => {
+                        const adcode = String(feature.properties.adcode || '');
+                        const name = feature.properties.name;
+                        // 匹配所有 71 开头的 ADCODE 或名称含台湾的区块
+                        if (adcode.startsWith('71') || name.includes('台湾')) {
+                            seriesData.push({
+                                name: name, // 必须匹配地图 feature.properties.name
+                                ...itemData,
+                                customName: '台湾省'
+                            });
+                        }
+                    });
+                    return;
+                }
+
+                // 4. 兼容旧数据“港澳” (如果仍有历史数据)
+                if (rName === '港澳') {
+                    geoData.features.forEach(feature => {
+                        const adcode = String(feature.properties.adcode || '');
+                        const name = feature.properties.name;
+                        if (adcode.startsWith('81') || name.includes('香港')) {
+                            seriesData.push({ name: name, ...itemData, customName: '香港特别行政区' });
+                        } else if (adcode.startsWith('82') || name.includes('澳门')) {
+                            seriesData.push({ name: name, ...itemData, customName: '澳门特别行政区' });
+                        }
+                    });
+                    return;
+                }
+                // -----------------------------
+
+                // 标准名称匹配
+                const match = geoData.features.find(f => {
+                    const featName = f.properties.name;
+                    return featName === item.region_name ||
+                        featName.startsWith(item.region_name) ||
+                        item.region_name.startsWith(featName);
+                });
+
+                if (match) {
+                    seriesData.push({
+                        name: match.properties.name,
+                        ...itemData
+                    });
+                }
+            });
+
+            myChart.setOption({
+                tooltip: {
+                    formatter: function (params) {
+                        if (!params.data) return;
+                        // 优先显示 customName (如：香港特别行政区)，否则显示地图原名
+                        const showName = params.data.customName || params.name;
+                        return `${showName}<br/>点亮人数：${params.data.actualCount}`;
+                    }
+                },
+                series: [{ data: seriesData }]
+            });
+        }
+
+        // 6. 初始化地图
+        // Simple IndexedDB Wrapper for caching map data
+        const DB_NAME = 'MapCacheDB';
+        const STORE_NAME = 'geoJson';
+        const DB_VERSION = 1;
+
+        const SimpleDB = {
+            async open() {
+                return new Promise((resolve, reject) => {
+                    const req = indexedDB.open(DB_NAME, DB_VERSION);
+                    req.onupgradeneeded = (e) => {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains(STORE_NAME)) {
+                            db.createObjectStore(STORE_NAME);
+                        }
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            },
+            async get(key) {
+                const db = await this.open();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const req = tx.objectStore(STORE_NAME).get(key);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            },
+            async put(key, val) {
+                const db = await this.open();
+                return new Promise((resolve, reject) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const req = tx.objectStore(STORE_NAME).put(val, key);
+                    req.onsuccess = () => resolve();
+                    req.onerror = () => reject(req.error);
+                });
+            }
+        };
+
+        async function initMap() {
+            myChart.showLoading();
+
+            let geoJson = null;
+            try {
+                // 1. 尝试从 IndexedDB 缓存读取
+                geoJson = await SimpleDB.get('chinaMapData');
+                if (geoJson) {
+                    console.log('从本地缓存加载地图数据成功');
+                }
+            } catch (e) { console.warn('缓存读取失败', e); }
+
+            if (!geoJson) {
+                console.log('无缓存，开始网络请求下载地图数据...');
+                const geoResponse = await fetch(geoJsonUrl);
+                geoJson = await geoResponse.json();
+                // 写入缓存
+                try {
+                    await SimpleDB.put('chinaMapData', geoJson);
+                    console.log('地图数据已写入本地缓存');
+                } catch (e) { console.warn('缓存写入失败', e); }
+            }
+
+            geoData = geoJson; // 存储以便匹配
+            myChart.hideLoading();
+
+            echarts.registerMap('china', geoJson);
+
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    backgroundColor: 'rgba(0,0,0,0.7)',
+                    borderWidth: 0,
+                    textStyle: { color: '#fff' },
+                    formatter: params => {
+                        const count = params.data ? params.data.actualCount : 0;
+                        return `${params.name}: ${count} 人已打卡`;
+                    }
+                },
+                visualMap: {
+                    min: 0,
+                    max: 100,
+                    show: false,
+                    inRange: { color: ['#043065', '#0070f3', '#ff4d4f'] }
+                },
+                series: [{
+                    type: 'map',
+                    map: 'china',
+                    roam: true,
+                    label: { show: false },
+                    itemStyle: {
+                        areaColor: '#001529',
+                        borderColor: '#003a8c',
+                        borderWidth: 1
+                    },
+                    emphasis: {
+                        label: { show: true, color: '#fff' },
+                        itemStyle: { areaColor: '#1890ff' }
+                    },
+                    select: {
+                        itemStyle: { areaColor: '#ff4d4f' }
+                    },
+                    data: []
+                }]
+            };
+
+            myChart.setOption(option);
+
+            // 地图加载完成后，再去拉取数据
+            fetchMapData();
+            // 启动定时轮询 (每2秒更新一次统计)
+            startStatsPolling();
+
+            // 点击事件
+            myChart.on('click', params => {
+                showCityPhotos(params.name);
+            });
+
+        }
+
+        let pollingTimer = null;
+        function startStatsPolling() {
+            if (pollingTimer) clearInterval(pollingTimer);
+            pollingTimer = setInterval(async () => {
+                try {
+                    const { data: stats, error } = await _supabase
+                        .from('regions_stats')
+                        .select('region_name, check_in_count');
+                    if (!error && stats) {
+                        updateMap(stats);
+                    }
+                } catch (e) { console.error('Polling error', e); }
+            }, 2000); // 2秒轮询
+        }
+
+        // 7. 打卡处理
+        async function handleCheckIn() {
+            const text = document.getElementById('checkin-text').value.trim();
+            const btn = document.getElementById('btn-submit');
+
+            if (!text) return showToast('请输入点内容吧', 'error');
+            if (currentUserIP === '0.0.0.0' || !currentUserIP) return showToast('正在获取定位中，请稍后...', 'error');
+
+            btn.disabled = true;
+            btn.innerText = '安全校验中...';
+
+            try {
+                // 1. IP 唯一性校验 (白名单 IP 豁免)
+                const isWhiteList = (currentUserIP === '103.172.183.81');
+
+                if (!isWhiteList) {
+                    const { data: existing, error: checkError } = await _supabase
+                        .from('check_in_logs')
+                        .select('id')
+                        .eq('id', currentUserIP)
+                        .maybeSingle();
+
+                    if (checkError) throw new Error(`数据库连接异常: ${checkError.message}`);
+
+                    if (existing) {
+                        showToast('您已点亮过地图，每个 IP 仅限打卡一次', 'error');
+                        return;
+                    }
+                }
+
+                btn.innerText = 'AI 审核中...';
+                // 2. AI 审核
+                const isPass = await checkSentimentAI(text);
+                if (!isPass) {
+                    showToast('内容需更积极向上哦，请重新调整', 'error');
+                    return;
+                }
+
+                btn.innerText = '同步云端...';
+                const now = new Date().toISOString();
+
+                // 3. 写入打卡文字日志 (Supabase)
+                // 如果是白名单 IP，ID 加上时间戳以确保持久化多条记录
+                const targetId = isWhiteList ? `${currentUserIP}-${Date.now()}` : currentUserIP;
+
+                const { error: logErr } = await _supabase
+                    .from('check_in_logs')
+                    .insert([{
+                        id: targetId,
+                        region_name: currentCity,
+                        content: text,
+                        created_at: now,
+                        is_persistent: 0
+                    }]);
+
+                if (logErr) {
+                    if (logErr.code === '23505') {
+                        showToast('您的 IP 已点亮过，无法重复提交', 'error');
+                    } else {
+                        throw logErr;
+                    }
+                } else {
+                    // --- 新增: 同步更新 regions_stats 统计表 ---
+                    try {
+                        const { data: statsData, error: statsFetchErr } = await _supabase
+                            .from('regions_stats')
+                            .select('check_in_count')
+                            .eq('region_name', currentCity)
+                            .maybeSingle();
+
+                        if (!statsFetchErr) {
+                            if (statsData) {
+                                // 已存在则 +1
+                                await _supabase
+                                    .from('regions_stats')
+                                    .update({ check_in_count: statsData.check_in_count + 1 })
+                                    .eq('region_name', currentCity);
+                            } else {
+                                // 不存在则新建 (初始 1)
+                                await _supabase
+                                    .from('regions_stats')
+                                    .insert([{ region_name: currentCity, check_in_count: 1 }]);
+                            }
+                        }
+                    } catch (statErr) {
+                        console.error('统计表更新失败 (不影响主流程):', statErr);
+                    }
+                    // -------------------------------------------
+
+                    // UI 动态反馈
+                    const newLog = {
+                        region_name: currentCity,
+                        content: text,
+                        is_persistent: 0
+                    };
+                    // 立即加入全量池，并推入优先级队列进行“插队”展示
+                    checkInData.unshift(newLog);
+                    priorityQueue.push(newLog);
+
+                    await fetchMapData(); // 刷新地图统计
+                    showToast('点亮成功！感谢分享积极的能量');
+                    document.getElementById('checkin-text').value = '';
+                }
+
+            } catch (e) {
+                console.error('[打卡失败]', e);
+                showToast(`点亮失败: ${e.message}`, 'error');
+            } finally {
+                // 复位重置
+                btn.disabled = false;
+                btn.innerText = '立即点亮';
+            }
+        }
+
+        // 8. 自动清理 Supabase 文字日志 (仅针对非持久化记录)
+        async function autoCleanupLogs() {
+            try {
+                const { count, error: countErr } = await _supabase
+                    .from('check_in_logs')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('is_persistent', 0); // 仅统计普通记录
+
+                if (countErr) throw countErr;
+
+                if (count > LOG_LIMIT) {
+                    const { data: oldRecords } = await _supabase
+                        .from('check_in_logs')
+                        .select('created_at')
+                        .eq('is_persistent', 0) // 仅针对普通记录
+                        .order('created_at', { ascending: true })
+                        .limit(count - LOG_LIMIT);
+
+                    if (oldRecords && oldRecords.length > 0) {
+                        const thresholdTime = oldRecords[oldRecords.length - 1].created_at;
+                        await _supabase
+                            .from('check_in_logs')
+                            .delete()
+                            .eq('is_persistent', 0) // 确保删除的是普通记录
+                            .lte('created_at', thresholdTime);
+                    }
+                }
+            } catch (e) {
+                console.warn('Supabase 清理失败:', e);
+            }
+        }
+
+        function showToast(msg, type = 'success') {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.background = type === 'success' ? '#52c41a' : '#ff4d4f';
+            t.style.transform = 'translateX(0)';
+            setTimeout(() => t.style.transform = 'translateX(200%)', 3000);
+        }
+
+        window.onload = () => {
+            // 优化加载顺序: 
+            // 1. getUserCity (并行但不阻塞)
+            getUserCity();
+            // 2. initMap (内部先尝试读缓存 -> 渲染地图 -> 最后再 fetchMapData 拉取数据)
+            initMap();
+        };
+
+    </script>
+</body>
+
+</html>
